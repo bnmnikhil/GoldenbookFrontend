@@ -164,6 +164,40 @@ export interface PriceDailyRun {
   error: string | null;
 }
 
+/** One basis of a company in the gap report. Dates are quarter ends, oldest first. */
+export interface BasisGaps {
+  basis: "consolidated" | "standalone";
+  first: string;
+  last: string;
+  stored: number;
+  /** Quarters between the first and last stored with no result. */
+  missing: string[];
+  /** Quarters after the last stored whose results deadline has passed. */
+  overdue: string[];
+  complete: boolean;
+}
+
+export interface CompanyGaps {
+  symbol: string;
+  name: string;
+  first: string;
+  last: string;
+  /** History begins after NSE's archive does (renamed, newly listed, or a changed financial year). */
+  startsLate: boolean;
+  bases: BasisGaps[];
+  complete: boolean;
+}
+
+/** GET /api/admin/research/gaps. Owner only: anyone else gets a 404. Incomplete companies first. */
+export interface GapReport {
+  asOf: string;
+  /** The newest quarter every company should have by `asOf`. */
+  latestDue: string;
+  complete: number;
+  incomplete: number;
+  companies: CompanyGaps[];
+}
+
 export interface PriceStatus {
   /** The newest daily file stored (the date in its name); null before the first load. */
   lastFileDate: string | null;
