@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { gapLines, gapSummary, visibleCompanies } from "@/features/research/gaps";
+import { quarterLabel } from "@/features/research/fundamentals";
 import {
   MAX_FILINGS, MAX_LIST_BYTES, countOutcomes, dailyStatusLine, daysBetween, defaultPriceRange, normaliseSymbol, previewList, splitRange,
   todayInIndia, type ListPreview,
@@ -34,6 +37,7 @@ export function ResearchAdminPage() {
         description="Load a company's quarterly results from NSE's exported lists, and NSE's daily prices."
         actions={<Button asChild variant="outline"><Link to="/app/admin">Status</Link></Button>}
       />
+      <Gaps />
       <ImportResults />
       <LoadPrices />
       <UploadFiling />
@@ -78,6 +82,68 @@ function Counts({ counts }: { counts: Record<string, number> }) {
     <p className="text-sm tabular-nums">
       {Object.entries(counts).map(([outcome, n]) => `${n} ${outcome.toLowerCase().replace(/_/g, " ")}`).join(" · ")}
     </p>
+  );
+}
+
+// ------------------------------------------------------------------------------------------- gaps
+
+/** What to import next: each company's overdue and missing quarters (GET /api/admin/research/gaps). */
+function Gaps() {
+  const report = useQuery({ queryKey: ["admin", "research", "gaps"], queryFn: api.researchGaps, retry: false });
+  const [all, setAll] = useState(false);
+
+  return (
+    <Section title="Gaps"
+      description="Quarters each loaded company should have and does not. Overdue: due after the last one stored, so the filing should be on NSE now. Missing: a hole between stored quarters.">
+      {report.isLoading && <Skeleton className="h-24 w-full" />}
+      {report.error && <p role="alert" className="text-sm text-loss">{reason(report.error)}</p>}
+      {report.data && (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="status" className="text-sm">{gapSummary(report.data)}</p>
+            <Button variant="outline" size="sm" onClick={() => setAll(!all)}>
+              {all ? "Only those with gaps" : "Show all"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => { void report.refetch(); }} disabled={report.isFetching}>
+              {report.isFetching ? "Checking…" : "Check again"}
+            </Button>
+          </div>
+          {visibleCompanies(report.data, all).length > 0 && (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Company</TableHead>
+                  <TableHead>Stored</TableHead>
+                  <TableHead>To fix</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visibleCompanies(report.data, all).map((company) => {
+                  const lines = gapLines(company);
+                  return (
+                    <TableRow key={company.symbol}>
+                      <TableCell className="align-top">
+                        <Link className="font-medium hover:underline" to={`/app/stocks/${encodeURIComponent(company.symbol)}`}>
+                          {company.symbol}
+                        </Link>
+                        <div className="text-xs text-muted-foreground">{company.name}</div>
+                      </TableCell>
+                      <TableCell className="align-top tabular-nums text-sm">
+                        {quarterLabel(company.first)} to {quarterLabel(company.last)}
+                      </TableCell>
+                      <TableCell className="align-top text-sm">
+                        {lines.length === 0 ? <span className="text-muted-foreground">Complete</span>
+                          : <ul className="space-y-0.5">{lines.map((line) => <li key={line}>{line}</li>)}</ul>}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </>
+      )}
+    </Section>
   );
 }
 

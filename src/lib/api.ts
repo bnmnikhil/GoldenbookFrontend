@@ -28,6 +28,7 @@ import type {
   StockPrices,
   FilingImportReport,
   FilingImportResult,
+  GapReport,
   PriceLoadReport,
   PriceStatus,
   SpotQuote,
@@ -262,6 +263,8 @@ export const api = {
     request<FilingImportResult>(
       `/api/admin/fundamentals/upload?symbol=${encodeURIComponent(symbol)}&source=${encodeURIComponent(source)}`,
       { method: "POST", rawBody: file }),
+  /** Owner only. Every loaded company's missing and overdue quarters: what to import next. */
+  researchGaps: () => request<GapReport>("/api/admin/research/gaps"),
   /** Owner only. How current the stored prices are and what the daily job last did. */
   priceStatus: () => request<PriceStatus>("/api/admin/prices/status"),
   /** Owner only. At most 62 days per call; about 2 s per date not loaded before. */
