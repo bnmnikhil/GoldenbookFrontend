@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/PageHeader";
 import { ErrorState } from "@/components/states";
@@ -10,12 +10,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { gapLines, gapSummary, visibleCompanies } from "@/features/research/gaps";
 import { quarterLabel } from "@/features/research/fundamentals";
+import { POLL_MS, anyOpen, companyLine, jobLine, jobOpen, jobPercent, whenLabel } from "@/features/research/jobs";
 import {
   MAX_FILINGS, MAX_LIST_BYTES, countOutcomes, dailyStatusLine, daysBetween, defaultPriceRange, normaliseSymbol, previewList, splitRange,
   todayInIndia, type ListPreview,
 } from "@/features/research/importTools";
 import { ApiError, api } from "@/lib/api";
-import type { FilingImportReport, FilingImportResult, PriceLoadReport } from "@/types/api";
+import type { FilingImportResult, PriceLoadReport } from "@/types/api";
 
 /**
  * The owner loads company results and daily prices (ANALYTICS-PLAN.md AN-25), instead of pasting
@@ -39,6 +40,7 @@ export function ResearchAdminPage() {
       />
       <Gaps />
       <ImportResults />
+      <ImportQueue />
       <LoadPrices />
       <UploadFiling />
     </div>
@@ -149,19 +151,22 @@ function Gaps() {
 
 // ---------------------------------------------------------------------------------------- results
 
+/** Adds a company's filings to the server's import queue; the server works it in the background. */
 function ImportResults() {
+  const queryClient = useQueryClient();
   const [symbol, setSymbol] = useState("");
   const [text, setText] = useState("");
   const [files, setFiles] = useState<string[]>([]);
   const [preview, setPreview] = useState<ListPreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
-  const [report, setReport] = useState<FilingImportReport | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  const [inputKey, setInputKey] = useState(0);
 
   const company = normaliseSymbol(symbol);
 
   const choose = async (list: FileList | null) => {
-    setReport(null);
+    setAdded(null);
     setProblem(null);
     if (!list || list.length === 0) return;
     const chosen = Array.from(list);
@@ -176,33 +181,40 @@ function ImportResults() {
     setPreview(previewList(combined));
   };
 
-  const run = async () => {
+  const add = async () => {
     if (!company || !preview) return;
-    setRunning(true);
+    setAdding(true);
     setProblem(null);
-    setReport(null);
+    setAdded(null);
     try {
-      setReport(await api.importFilings(company, text));
+      const job = await api.queueImport([{ symbol: company, text }]);
+      setAdded(`${company}: ${job.total} filing${job.total === 1 ? "" : "s"} queued as job ${job.id}.`);
+      setSymbol("");
+      setText("");
+      setFiles([]);
+      setPreview(null);
+      setInputKey((key) => key + 1);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "research", "jobs"] });
     } catch (error) {
       setProblem(reason(error));
     } finally {
-      setRunning(false);
+      setAdding(false);
     }
   };
 
   const count = preview?.addresses.length ?? 0;
-  const blocked = !company || count === 0 || count > MAX_FILINGS || running;
+  const blocked = !company || count === 0 || count > MAX_FILINGS || adding;
 
   return (
     <Section title="Import results"
-      description="On NSE, open the company's Financial Results and Integrated Filing - Financials tabs, download each table, and choose both files here.">
+      description="On NSE, open the company's Financial Results and Integrated Filing - Financials tabs, download each table, and choose both files here. The server imports them in the background, about 2 seconds for each filing not stored before; you can close this page.">
       <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
         <Field label="NSE symbol" htmlFor="import-symbol">
           <Input id="import-symbol" value={symbol} placeholder="ITC" autoComplete="off"
             onChange={(event) => setSymbol(event.target.value)} aria-invalid={symbol !== "" && !company} />
         </Field>
         <Field label="NSE's exported lists" htmlFor="import-files">
-          <Input id="import-files" type="file" multiple accept=".csv,.txt,text/csv,text/plain"
+          <Input key={inputKey} id="import-files" type="file" multiple accept=".csv,.txt,text/csv,text/plain"
             onChange={(event) => { void choose(event.target.files); }} />
         </Field>
       </div>
@@ -211,53 +223,139 @@ function ImportResults() {
         <p className="text-sm text-muted-foreground">
           {files.join(", ")}: <span className="text-foreground">{count} filing{count === 1 ? "" : "s"} found</span>
           {preview.withoutFile > 0 && `, ${preview.withoutFile} older row${preview.withoutFile === 1 ? "" : "s"} with no file at NSE`}.
-          {count > MAX_FILINGS && ` At most ${MAX_FILINGS} in one import.`}
+          {count > MAX_FILINGS && ` At most ${MAX_FILINGS} for one company.`}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={() => { void run(); }} disabled={blocked}>{running ? "Importing…" : "Import"}</Button>
-        {running && <span className="text-sm text-muted-foreground">About 2 seconds for each filing not stored before; keep this page open.</span>}
+        <Button onClick={() => { void add(); }} disabled={blocked}>{adding ? "Adding…" : "Add to queue"}</Button>
+        {added && <span role="status" className="text-sm text-muted-foreground">{added}</span>}
       </div>
       {problem && <p role="alert" className="text-sm text-loss">{problem}</p>}
-      {report && <ImportTable report={report} />}
     </Section>
   );
 }
 
-function ImportTable({ report }: { report: FilingImportReport }) {
-  const failedFirst = [...report.filings].sort((a, b) => Number(b.outcome === "FAILED") - Number(a.outcome === "FAILED"));
+// ------------------------------------------------------------------------------------------ queue
+
+/** The server's import jobs, newest first; polled while one is open. */
+function ImportQueue() {
+  const queryClient = useQueryClient();
+  const jobs = useQuery({
+    queryKey: ["admin", "research", "jobs"],
+    queryFn: api.researchJobs,
+    retry: false,
+    refetchInterval: (query) => (anyOpen(query.state.data?.jobs) ? POLL_MS : false),
+  });
+  const [shown, setShown] = useState<number | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  // A job just finished: the gaps it filled should show without a manual check.
+  const openNow = anyOpen(jobs.data?.jobs);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !openNow) void queryClient.invalidateQueries({ queryKey: ["admin", "research", "gaps"] });
+    wasOpen.current = openNow;
+  }, [openNow, queryClient]);
+
+  const cancel = async (id: number) => {
+    setProblem(null);
+    try {
+      await api.cancelResearchJob(id);
+    } catch (error) {
+      setProblem(reason(error));
+    }
+    void queryClient.invalidateQueries({ queryKey: ["admin", "research", "jobs"] });
+  };
+
   return (
-    <div className="space-y-2">
-      <Counts counts={countOutcomes(report.filings)} />
-      <p className="text-sm">
-        <Link to={`/app/stocks/${encodeURIComponent(report.symbol)}`} className="text-primary underline-offset-2 hover:underline">
-          Open {report.symbol}'s page →
-        </Link>
-      </p>
-      <div className="relative max-h-80 overflow-auto rounded-md border border-border [scrollbar-color:var(--gb-thumb)_transparent] [scrollbar-width:thin]">
-        <table className="w-full min-w-[34rem] border-collapse text-sm">
-          <thead className="sticky top-0 bg-card text-muted-foreground">
-            <tr>
-              <th scope="col" className="px-3 py-2 text-left font-medium">Quarter</th>
-              <th scope="col" className="px-3 py-2 text-left font-medium">Basis</th>
-              <th scope="col" className="px-3 py-2 text-left font-medium">Outcome</th>
-              <th scope="col" className="px-3 py-2 text-left font-medium">Filing</th>
-            </tr>
-          </thead>
-          <tbody>
-            {failedFirst.map((filing: FilingImportResult) => (
-              <tr key={filing.source} className="border-t border-border">
-                <td className="px-3 py-2 tabular-nums">{filing.periodEnd ?? "—"}</td>
-                <td className="px-3 py-2">{filing.basis ? filing.basis.toLowerCase() : "—"}</td>
-                <td className={`px-3 py-2 ${filing.outcome === "FAILED" ? "text-loss" : ""}`}>
-                  {filing.outcome.toLowerCase().replace(/_/g, " ")}{filing.detail ? `: ${filing.detail}` : ""}
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">{filing.source.split("/").pop()}</td>
-              </tr>
+    <Section title="Import queue"
+      description="Imports run on the server one job at a time, oldest first, and carry on through a restart. Cancelling stops a job before its next filing.">
+      {jobs.isLoading && <Skeleton className="h-16 w-full" />}
+      {jobs.error && <p role="alert" className="text-sm text-loss">{reason(jobs.error)}</p>}
+      {jobs.data && jobs.data.jobs.length === 0 && <p className="text-sm text-muted-foreground">Nothing queued yet.</p>}
+      {problem && <p role="alert" className="text-sm text-loss">{problem}</p>}
+      {jobs.data && jobs.data.jobs.length > 0 && (
+        <ul className="divide-y divide-border rounded-md border border-border">
+          {jobs.data.jobs.map((job) => (
+            <li key={job.id} className="space-y-2 p-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-sm font-medium">Job {job.id}</span>
+                <span className="text-xs text-muted-foreground">{whenLabel(job.createdAt)}</span>
+                <span className={`text-sm ${job.state === "failed" ? "text-loss" : ""}`}>{jobLine(job)}</span>
+                <span className="ml-auto flex gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setShown(shown === job.id ? null : job.id)}
+                    aria-expanded={shown === job.id}>
+                    {shown === job.id ? "Hide" : "Details"}
+                  </Button>
+                  {jobOpen(job) && (
+                    <Button variant="outline" size="sm" onClick={() => { void cancel(job.id); }}>Cancel</Button>
+                  )}
+                </span>
+              </div>
+              {jobOpen(job) && (
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar"
+                  aria-valuenow={jobPercent(job)} aria-valuemin={0} aria-valuemax={100} aria-label={`Job ${job.id}`}>
+                  <div className="h-full bg-primary transition-[width]" style={{ width: `${jobPercent(job)}%` }} />
+                </div>
+              )}
+              {shown === job.id && <JobDetails id={job.id} live={jobOpen(job)} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function JobDetails({ id, live }: { id: number; live: boolean }) {
+  const detail = useQuery({
+    queryKey: ["admin", "research", "jobs", id],
+    queryFn: () => api.researchJob(id),
+    retry: false,
+    refetchInterval: live ? POLL_MS : false,
+  });
+  if (detail.isLoading) return <Skeleton className="h-16 w-full" />;
+  if (detail.error) return <p role="alert" className="text-sm text-loss">{reason(detail.error)}</p>;
+  if (!detail.data) return null;
+  const { companies, failures } = detail.data;
+  return (
+    <div className="space-y-3">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Company</TableHead>
+            <TableHead>Filings</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {companies.map((company) => (
+            <TableRow key={company.symbol}>
+              <TableCell>
+                <Link className="font-medium hover:underline" to={`/app/stocks/${encodeURIComponent(company.symbol)}`}>
+                  {company.symbol}
+                </Link>
+              </TableCell>
+              <TableCell className={`text-sm tabular-nums ${company.failed > 0 ? "text-loss" : ""}`}>{companyLine(company)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {failures.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Failed</p>
+          <ul className="space-y-1 text-sm">
+            {failures.map((failure) => (
+              <li key={`${failure.symbol} ${failure.address}`}>
+                <span className="font-medium">{failure.symbol}</span>{" "}
+                <a className="text-muted-foreground hover:underline" href={failure.address} target="_blank" rel="noreferrer">
+                  {failure.address.split("/").pop()}
+                </a>
+                {failure.detail && <span className="text-loss">: {failure.detail}</span>}
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

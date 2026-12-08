@@ -29,6 +29,8 @@ import type {
   FilingImportReport,
   FilingImportResult,
   GapReport,
+  ResearchJob,
+  ResearchJobDetail,
   PriceLoadReport,
   PriceStatus,
   SpotQuote,
@@ -265,6 +267,12 @@ export const api = {
       { method: "POST", rawBody: file }),
   /** Owner only. Every loaded company's missing and overdue quarters: what to import next. */
   researchGaps: () => request<GapReport>("/api/admin/research/gaps"),
+  /** Owner only. Queues an import of each company's filings; answers 202 with the job at once. */
+  queueImport: (companies: { symbol: string; text: string }[]) =>
+    request<ResearchJob>("/api/admin/research/jobs/import", { method: "POST", body: { companies } }),
+  researchJobs: () => request<{ jobs: ResearchJob[] }>("/api/admin/research/jobs"),
+  researchJob: (id: number) => request<ResearchJobDetail>(`/api/admin/research/jobs/${id}`),
+  cancelResearchJob: (id: number) => request<ResearchJob>(`/api/admin/research/jobs/${id}/cancel`, { method: "POST" }),
   /** Owner only. How current the stored prices are and what the daily job last did. */
   priceStatus: () => request<PriceStatus>("/api/admin/prices/status"),
   /** Owner only. At most 62 days per call; about 2 s per date not loaded before. */

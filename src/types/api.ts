@@ -198,6 +198,43 @@ export interface GapReport {
   companies: CompanyGaps[];
 }
 
+/** A research job's state (V15). Open while queued or running. */
+export type ResearchJobState = "queued" | "running" | "paused" | "done" | "failed" | "cancelled";
+
+/** Background work the owner queued; `succeeded` counts every filing that did not fail. */
+export interface ResearchJob {
+  id: number;
+  kind: "filing_import" | "price_backfill";
+  state: ResearchJobState;
+  total: number;
+  succeeded: number;
+  failed: number;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface ResearchJobCompany {
+  symbol: string;
+  total: number;
+  done: number;
+  failed: number;
+  pending: number;
+}
+
+export interface ResearchJobFailure {
+  symbol: string;
+  address: string;
+  detail: string | null;
+}
+
+export interface ResearchJobDetail {
+  job: ResearchJob;
+  companies: ResearchJobCompany[];
+  failures: ResearchJobFailure[];
+}
+
 export interface PriceStatus {
   /** The newest daily file stored (the date in its name); null before the first load. */
   lastFileDate: string | null;
