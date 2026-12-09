@@ -28,7 +28,7 @@ const COLUMNS: Column[] = [
   { key: "pe", label: "P/E", title: "Latest close over the last four quarters' EPS", cell: (r) => ({ text: r.pe }) },
   { key: "revenue", label: "Revenue", title: "Revenue over the last four quarters, ₹ crore", cell: (r) => ({ text: r.revenue }) },
   { key: "profit", label: "Net profit", title: "Net profit over the last four quarters, ₹ crore", cell: (r) => ({ text: r.profit, tone: r.profitTone }) },
-  { key: "margin", label: "Op. margin", title: "Operating margin in the latest quarter", cell: (r) => ({ text: r.margin }) },
+  { key: "margin", label: "Op. margin", title: "Operating margin in the latest quarter. Not shown for NBFCs: interest is a lender's main cost", cell: (r) => ({ text: r.margin }) },
   { key: "revenueGrowth", label: "Rev. growth", title: "Last four quarters' revenue against the four before", cell: (r) => ({ text: r.revenueGrowth, tone: r.revenueGrowthTone }) },
   { key: "profitGrowth", label: "Profit growth", title: "Last four quarters' net profit against the four before", cell: (r) => ({ text: r.profitGrowth, tone: r.profitGrowthTone }) },
 ];

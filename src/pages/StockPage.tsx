@@ -10,8 +10,8 @@ import { useHoldings } from "@/features/holdings/hooks";
 import { spotItem } from "@/features/market/tickerItems";
 import { usePositions } from "@/features/positions/hooks";
 import {
-  basesOf, chartBars, dateLabel, exposureIn, keyFigures, quarterLabel, quartersFor, resultRows, resultsAreStale,
-  type Basis, type QuarterResult, type StockFundamentals,
+  basesOf, chartBars, dateLabel, exposureIn, formatOf, keyFigures, quarterLabel, quartersFor, resultRows, resultsAreStale,
+  type Basis, type QuarterResult, type StatementFormat, type StockFundamentals,
 } from "@/features/research/fundamentals";
 import { annualColumns, growthRows, yearEndName } from "@/features/research/annual";
 import { useStockFundamentals } from "@/features/research/hooks";
@@ -124,7 +124,7 @@ function Results({ data, price, symbol }: { data: StockFundamentals; price: numb
         </p>
       )}
       <section aria-label="Key figures" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {keyFigures(quarters, price, new Date(), data.price ?? null).map((figure) => (
+        {keyFigures(quarters, price, new Date(), data.price ?? null, formatOf(data)).map((figure) => (
           <div key={figure.label} className="rounded-lg border border-border bg-card px-4 py-3">
             <p className="text-xs text-muted-foreground">{figure.label}</p>
             <p className="text-xl font-semibold tabular-nums">{figure.value}</p>
@@ -225,7 +225,7 @@ function Results({ data, price, symbol }: { data: StockFundamentals; price: numb
               </tr>
             </thead>
             <tbody>
-              {resultRows(quarters).map((row) => (
+              {resultRows(quarters, formatOf(data)).map((row) => (
                 <tr key={row.label} className={cn("border-b border-border last:border-b-0", row.strong ? "font-semibold" : "text-foreground/80")}>
                   <th scope="row" className="sticky left-0 w-36 min-w-36 bg-card px-3 sm:w-auto sm:whitespace-nowrap py-2.5 text-left font-[inherit]">{row.label}</th>
                   {row.cells.map((cell, index) => <td key={quarters[index].periodEnd} className="px-3 py-2.5 text-right">{cell}</td>)}
@@ -243,13 +243,13 @@ function Results({ data, price, symbol }: { data: StockFundamentals; price: numb
         </p>
       </section>
 
-      <Annual quarters={quartersFor(data, basis, Number.MAX_SAFE_INTEGER)} basis={basis} />
+      <Annual quarters={quartersFor(data, basis, Number.MAX_SAFE_INTEGER)} basis={basis} format={formatOf(data)} />
     </>
   );
 }
 
 /** Yearly profit and loss (AN-28): each year the sum of its four quarters, on the basis chosen above. */
-function Annual({ quarters, basis }: { quarters: QuarterResult[]; basis: Basis }) {
+function Annual({ quarters, basis, format }: { quarters: QuarterResult[]; basis: Basis; format: StatementFormat }) {
   const columns = annualColumns(quarters);
   const years = columns.filter((c) => c.kind === "year");
   if (years.length === 0) return null;
@@ -297,7 +297,7 @@ function Annual({ quarters, basis }: { quarters: QuarterResult[]; basis: Basis }
             </tr>
           </thead>
           <tbody>
-            {resultRows(results).map((row) => (
+            {resultRows(results, format).map((row) => (
               <tr key={row.label} className={cn("border-b border-border last:border-b-0", row.strong ? "font-semibold" : "text-foreground/80")}>
                 <th scope="row" className="sticky left-0 w-36 min-w-36 bg-card px-3 py-2.5 text-left font-[inherit] sm:w-auto sm:whitespace-nowrap">{row.label}</th>
                 {row.cells.map((cell, index) => <td key={columns[index].label} className="px-3 py-2.5 text-right">{cell}</td>)}

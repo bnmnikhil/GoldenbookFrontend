@@ -5,9 +5,9 @@
  * The data is `GET /api/research/stocks/{symbol}`, read by the backend from the company's own
  * filings with NSE. Amounts are rupees; per-share figures are rupees per share.
  */
-import type { Basis, PriceSummary, QuarterResult, StockFundamentals } from "@/types/api";
+import type { Basis, NbfcLines, PriceSummary, QuarterResult, StatementFormat, StockFundamentals } from "@/types/api";
 
-export type { Basis, PriceSummary, QuarterResult, StockFundamentals };
+export type { Basis, NbfcLines, PriceSummary, QuarterResult, StatementFormat, StockFundamentals };
 
 /** A window this full counts as a year of trading; fewer days and the tile says how many. */
 const FULL_YEAR_DAYS = 240;
@@ -88,15 +88,69 @@ export function operatingProfit(q: QuarterResult): number | null {
   return q.revenue - (q.totalExpenses - q.financeCosts - q.depreciation);
 }
 
+/** The company's statement format; a backend older than V16 sends none, which means general. */
+export function formatOf(data: Pick<StockFundamentals, "statementFormat">): StatementFormat {
+  return data.statementFormat ?? "general";
+}
+
+/**
+ * A lender's gross margin: interest earned less interest paid. Null when the quarter's filing did
+ * not itemise interest income (an NBFC quarter filed on the general schema), never a guess.
+ */
+export function netInterestIncome(q: QuarterResult): number | null {
+  const earned = q.nbfc?.interestIncome;
+  if (earned === null || earned === undefined || q.financeCosts === null) return null;
+  return earned - q.financeCosts;
+}
+
 export interface ResultRow {
   label: string;
   strong: boolean;
   cells: string[];
 }
 
-export function resultRows(quarters: QuarterResult[]): ResultRow[] {
-  const row = (label: string, strong: boolean, cell: (q: QuarterResult) => string): ResultRow =>
+/**
+ * The results table's rows. A general company's are the Screener-style P&L; an NBFC's start from
+ * what it earns on loans and pays on borrowings, because "operating profit" excluding interest
+ * would leave almost all of a lender's revenue (98% for PFC).
+ */
+export function resultRows(quarters: QuarterResult[], format: StatementFormat = "general"): ResultRow[] {
+  return format === "nbfc" ? nbfcRows(quarters) : generalRows(quarters);
+}
+
+function rowMaker(quarters: QuarterResult[]) {
+  return (label: string, strong: boolean, cell: (q: QuarterResult) => string): ResultRow =>
     ({ label, strong, cells: quarters.map(cell) });
+}
+
+function nbfcRows(quarters: QuarterResult[]): ResultRow[] {
+  const row = rowMaker(quarters);
+  const line = (pick: (n: NbfcLines) => number | null) => (q: QuarterResult) => inCrore(q.nbfc ? pick(q.nbfc) : null);
+  return [
+    row("Revenue from operations", true, (q) => inCrore(q.revenue)),
+    row("Interest earned", false, line((n) => n.interestIncome)),
+    row("Interest paid", false, (q) => inCrore(q.financeCosts)),
+    row("Net interest income", true, (q) => inCrore(netInterestIncome(q))),
+    ...(anyNonZero(quarters, (q) => q.nbfc?.feesAndCommissionIncome)
+      ? [row("Fees and commission", false, line((n) => n.feesAndCommissionIncome))] : []),
+    // Negative is a write-back: provisions released, which adds to profit.
+    row("Credit losses (impairment)", false, line((n) => n.impairment)),
+    row("Other income", false, (q) => inCrore(q.otherIncome)),
+    row("Total expenses", false, (q) => inCrore(q.totalExpenses)),
+    ...(anyNonZero(quarters, (q) => q.exceptionalItems)
+      ? [row("Exceptional items", false, (q) => inCrore(q.exceptionalItems ?? null))] : []),
+    row("Profit before tax", false, (q) => inCrore(q.profitBeforeTax)),
+    row("Tax", false, (q) => inCrore(q.tax)),
+    ...(anyNonZero(quarters, (q) => q.profitDiscontinued)
+      ? [row("Profit from discontinued operations", false, (q) => inCrore(q.profitDiscontinued ?? null))] : []),
+    row("Net profit", true, (q) => inCrore(q.netProfit)),
+    row("Net profit margin", false, (q) => (q.revenue > 0 ? `${Math.round((q.netProfit / q.revenue) * 100)}%` : DASH)),
+    row("EPS (₹)", false, (q) => (q.epsBasic === null ? DASH : twoDp.format(q.epsBasic))),
+  ];
+}
+
+function generalRows(quarters: QuarterResult[]): ResultRow[] {
+  const row = rowMaker(quarters);
   return [
     row("Revenue from operations", true, (q) => inCrore(q.revenue)),
     row("Expenses", false, (q) => {
@@ -159,7 +213,7 @@ export interface KeyFigure {
  * A figure whose inputs are incomplete is a dash with the reason, never an estimate.
  */
 export function keyFigures(quarters: QuarterResult[], price: number | null, today = new Date(),
-  range: PriceSummary | null = null): KeyFigure[] {
+  range: PriceSummary | null = null, format: StatementFormat = "general"): KeyFigure[] {
   const latest = quarters.at(-1);
   const stale = !!latest && resultsAreStale(latest.periodEnd, today);
   const upTo = latest ? quarterLabel(latest.periodEnd) : "";
@@ -189,7 +243,7 @@ export function keyFigures(quarters: QuarterResult[], price: number | null, toda
       value: eps === null ? DASH : `₹${twoDp.format(eps)}`,
       note: eps === null ? "Needs four consecutive quarters" : `Four quarters to ${upTo}`,
     },
-    {
+    format === "nbfc" ? nbfcTile(latest) : {
       label: "Operating margin",
       value: latest && margin !== null && latest.revenue > 0 ? `${Math.round((margin / latest.revenue) * 100)}%` : DASH,
       note: latest ? `Quarter ended ${quarterLabel(latest.periodEnd)}` : "No results loaded",
@@ -197,6 +251,17 @@ export function keyFigures(quarters: QuarterResult[], price: number | null, toda
     { label: "Dividend yield", value: DASH, note: "Needs dividend data" },
     { label: "52-week range", ...rangeFigure(range) },
   ];
+}
+
+/** A lender's tile in place of operating margin: what it earned on loans less what it paid to borrow. */
+function nbfcTile(latest: QuarterResult | undefined): KeyFigure {
+  const nii = latest ? netInterestIncome(latest) : null;
+  return {
+    label: "Net interest income",
+    value: nii === null ? DASH : `₹${inCrore(nii)} cr`,
+    note: !latest ? "No results loaded"
+      : nii === null ? "Interest not itemised in this quarter's filing" : `Quarter ended ${quarterLabel(latest.periodEnd)}`,
+  };
 }
 
 /** The tallest bar, up or down, in pixels. */

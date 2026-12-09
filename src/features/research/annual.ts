@@ -8,7 +8,7 @@
  * most, September for Siemens. A year that does not line up with it, such as the calendar years a
  * company filed before changing its year end, is left out rather than stitched from other quarters.
  */
-import type { QuarterResult } from "@/types/api";
+import type { NbfcLines, QuarterResult } from "@/types/api";
 import { quarterLabel } from "./fundamentals.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -74,6 +74,26 @@ function fold(quarters: QuarterResult[]): QuarterResult {
     epsBasic: sum(quarters, (q) => q.epsBasic),
     epsDiluted: sum(quarters, (q) => q.epsDiluted),
     filing: null,
+    nbfc: foldNbfc(quarters),
+  };
+}
+
+/**
+ * The year's NBFC lines, each a sum over the four quarters or null when one did not state it. Null
+ * altogether unless every quarter has its lines: a year with a quarter filed on the general schema
+ * cannot say what it earned in interest.
+ */
+function foldNbfc(quarters: QuarterResult[]): NbfcLines | null {
+  if (!quarters.every((q) => q.nbfc)) return null;
+  const line = (pick: (n: NbfcLines) => number | null) => sum(quarters, (q) => pick(q.nbfc as NbfcLines));
+  return {
+    interestIncome: line((n) => n.interestIncome),
+    dividendIncome: line((n) => n.dividendIncome),
+    feesAndCommissionIncome: line((n) => n.feesAndCommissionIncome),
+    fairValueGain: line((n) => n.fairValueGain),
+    feesAndCommissionExpense: line((n) => n.feesAndCommissionExpense),
+    fairValueLoss: line((n) => n.fairValueLoss),
+    impairment: line((n) => n.impairment),
   };
 }
 

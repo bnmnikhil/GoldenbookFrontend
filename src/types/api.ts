@@ -123,6 +123,28 @@ export interface QuarterResult {
   epsDiluted: number | null;
   /** The NSE address of the filing these figures were read from. */
   filing: string | null;
+  /**
+   * An NBFC quarter's Division III lines. Null for a general company, and for an NBFC quarter filed
+   * on the general schema (PFC's Jun 2023 and Mar 2024): its lines were not stated.
+   */
+  nbfc?: NbfcLines | null;
+}
+
+/**
+ * Which statement a company files (`company.statement_format`): what decides which lines and ratios
+ * mean anything. For an NBFC interest is its cost of sales, so it has no operating margin.
+ */
+export type StatementFormat = "general" | "nbfc";
+
+/** Rupees; null = not in the filing. `impairment` is credit losses, negative for a write-back. */
+export interface NbfcLines {
+  interestIncome: number | null;
+  dividendIncome: number | null;
+  feesAndCommissionIncome: number | null;
+  fairValueGain: number | null;
+  feesAndCommissionExpense: number | null;
+  fairValueLoss: number | null;
+  impairment: number | null;
 }
 
 /** One filing's fate in an import (owner only, POST /api/admin/fundamentals/import or /upload). */
@@ -235,6 +257,8 @@ export interface StockFundamentals {
   symbol: string;
   name: string | null;
   isin: string | null;
+  /** Absent from a backend older than V16: read as general. */
+  statementFormat?: StatementFormat;
   source: string;
   /** When the newest of these figures was imported. */
   generatedAt: string | null;
@@ -273,6 +297,8 @@ export interface StockPrices {
 export interface StockListing {
   symbol: string;
   name: string;
+  /** Absent from a backend older than V16: read as general. */
+  statementFormat?: StatementFormat;
   basis: Basis;
   /** Period end of the latest quarter loaded. */
   latestQuarter: string;
@@ -282,7 +308,7 @@ export interface StockListing {
   ttmEps: number | null;
   ttmRevenueGrowthPct: number | null;
   ttmProfitGrowthPct: number | null;
-  /** Latest quarter. */
+  /** Latest quarter. Always null for an NBFC: interest is its main cost, so the figure would mislead. */
   operatingMarginPct: number | null;
   /** The latest stored daily close; all three null when no prices are loaded. */
   priceDate: string | null;

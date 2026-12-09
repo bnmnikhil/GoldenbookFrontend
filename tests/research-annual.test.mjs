@@ -37,6 +37,21 @@ test("a March year sums its four quarters, June to March, and is labelled FY", (
   assert.equal(rows["Operating margin"], "40%", "the quarterly table's rows apply unchanged");
 });
 
+test("an NBFC's year sums its interest lines only when every quarter itemised them", () => {
+  const lines = { interestIncome: 80e7, dividendIncome: 1e7, feesAndCommissionIncome: 0, fairValueGain: 0,
+    feesAndCommissionExpense: 0, fairValueLoss: 0, impairment: -2e7 };
+  const full = annualColumns(run(2024, 6, 4, 1, () => ({ financeCosts: 50e7, nbfc: lines })));
+  assert.equal(full[0].result.nbfc.interestIncome, 320e7);
+  assert.equal(full[0].result.nbfc.impairment, -8e7);
+  const rows = Object.fromEntries(resultRows([full[0].result], "nbfc").map((r) => [r.label, r.cells[0]]));
+  assert.equal(rows["Net interest income"], "120");
+
+  // One quarter filed on the general schema: the year cannot say what it earned in interest.
+  const mixed = annualColumns(run(2024, 6, 4, 1, (y, m) => ({ financeCosts: 50e7, nbfc: m === 9 ? null : lines })));
+  assert.equal(mixed[0].result.nbfc, null);
+  assert.equal(mixed[0].result.netProfit, 120e7, "the common lines still sum");
+});
+
 test("a year with a quarter missing is left out rather than stitched together", () => {
   const quarters = run(2023, 6, 8).filter((q) => q.periodEnd !== "2024-09-30");
   assert.deepEqual(annualColumns(quarters).map((c) => c.label), ["FY24"], "FY25 lost its Sep 2024 quarter");

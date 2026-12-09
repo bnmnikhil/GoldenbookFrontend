@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  basesOf, chartBars, exposureIn, inCrore, keyFigures, missingKind, operatingProfit, quarterLabel, quartersFor, resultRows,
-  resultsAreStale, trailingEps,
+  basesOf, chartBars, exposureIn, formatOf, inCrore, keyFigures, missingKind, netInterestIncome, operatingProfit,
+  quarterLabel, quartersFor, resultRows, resultsAreStale, trailingEps,
 } from "../src/features/research/fundamentals.ts";
 
 // The filing parsers moved to the backend in AN-12 (fundamentals/parse, FilingParsersTest); what
@@ -24,6 +24,55 @@ test("operating profit leaves interest and depreciation out of expenses", () => 
   assert.equal(rows["Operating profit"], "400");
   assert.equal(rows["Operating margin"], "40%");
   assert.equal(rows["EPS (₹)"], "3.00");
+});
+
+// PFC, Dec 2024 standalone, as the backend serves it (whole rupees).
+const pfcLines = {
+  interestIncome: 124_172_200_000, dividendIncome: 5_923_300_000, feesAndCommissionIncome: 341_400_000,
+  fairValueGain: 0, feesAndCommissionExpense: 100_400_000, fairValueLoss: 381_700_000, impairment: 744_800_000,
+};
+const pfc = quarter("2024-12-31", {
+  basis: "standalone", revenue: 130_436_900_000, otherIncome: 88_400_000, totalIncome: 130_525_300_000,
+  financeCosts: 77_230_500_000, depreciation: 54_100_000, totalExpenses: 79_732_300_000,
+  profitBeforeTax: 50_793_000_000, tax: 9_243_800_000, netProfit: 41_549_200_000, epsBasic: 12.59,
+  nbfc: pfcLines,
+});
+
+test("an NBFC's table starts from interest, with no operating margin", () => {
+  const general = Object.fromEntries(resultRows([pfc]).map((row) => [row.label, row.cells[0]]));
+  assert.equal(general["Operating margin"], "98%", "what the general rows would wrongly say");
+
+  const rows = Object.fromEntries(resultRows([pfc], "nbfc").map((row) => [row.label, row.cells[0]]));
+  assert.equal(rows["Operating margin"], undefined);
+  assert.equal(rows["Operating profit"], undefined);
+  assert.equal(rows["Interest earned"], "12,417");
+  assert.equal(rows["Interest paid"], "7,723");
+  assert.equal(rows["Net interest income"], "4,694");
+  assert.equal(rows["Credit losses (impairment)"], "74");
+  assert.equal(rows["Net profit margin"], "32%");
+  assert.equal(rows["EPS (₹)"], "12.59");
+  assert.equal(netInterestIncome(pfc), 46_941_700_000);
+});
+
+test("an NBFC quarter filed on the general schema shows dashes for the lines it did not state", () => {
+  const generalSchema = { ...pfc, nbfc: null };
+  assert.equal(netInterestIncome(generalSchema), null);
+  const rows = Object.fromEntries(resultRows([generalSchema], "nbfc").map((row) => [row.label, row.cells[0]]));
+  assert.equal(rows["Interest earned"], "—");
+  assert.equal(rows["Net interest income"], "—");
+  assert.equal(rows["Net profit"], "4,155");
+});
+
+test("an NBFC's tile is net interest income, not operating margin", () => {
+  const tiles = Object.fromEntries(keyFigures([pfc], null, new Date("2025-03-01"), null, "nbfc").map((f) => [f.label, f]));
+  assert.equal(tiles["Operating margin"], undefined);
+  assert.equal(tiles["Net interest income"].value, "₹4,694 cr");
+  assert.equal(tiles["Net interest income"].note, "Quarter ended Dec 2024");
+  const bare = keyFigures([{ ...pfc, nbfc: null }], null, new Date("2025-03-01"), null, "nbfc")
+    .find((f) => f.label === "Net interest income");
+  assert.equal(bare.value, "—");
+  assert.equal(formatOf({}), "general");
+  assert.equal(formatOf({ statementFormat: "nbfc" }), "nbfc");
 });
 
 test("trailing EPS needs four consecutive quarters", () => {
