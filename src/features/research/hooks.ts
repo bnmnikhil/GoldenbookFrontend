@@ -1,20 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { missingKind, type StockFundamentals } from "@/features/research/fundamentals";
 import type { StockListing } from "@/features/research/search";
+import type { TeaserStock } from "@/types/api";
 import { api, ApiError } from "@/lib/api";
+
+/**
+ * Where Research data is read from: `app`, the signed-in routes (`/api/research/**`), or `public`,
+ * the teaser a visitor reads without signing in (`/api/public/research/**`).
+ */
+export type ResearchScope = "app" | "public";
 
 /**
  * A stock's results, or why there are none. Not loaded and hidden are answers, not errors, so
  * they resolve rather than throw: the page shows each as its own state, and nothing retries.
  */
-export type StockResultsState =
-  | { status: "loaded"; data: StockFundamentals }
+export type StockResultsState<T = StockFundamentals> =
+  | { status: "loaded"; data: T }
   | { status: "not-loaded" }
   | { status: "hidden" };
 
-async function fetchStockResults(symbol: string): Promise<StockResultsState> {
+async function settle<T>(load: () => Promise<T>): Promise<StockResultsState<T>> {
   try {
-    return { status: "loaded", data: await api.stockFundamentals(symbol) };
+    return { status: "loaded", data: await load() };
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return { status: missingKind(error.body) };
     throw error;
@@ -24,20 +31,23 @@ async function fetchStockResults(symbol: string): Promise<StockResultsState> {
 /** The loaded companies, or hidden (a bare 404) for an account outside the Research audience. */
 export type StockListState = { status: "loaded"; stocks: StockListing[] } | { status: "hidden" };
 
-async function fetchStockList(): Promise<StockListState> {
-  try {
-    return { status: "loaded", stocks: (await api.researchStocks()).stocks };
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return { status: "hidden" };
-    throw error;
-  }
+function fetchStockList(scope: ResearchScope): () => Promise<StockListState> {
+  return async () => {
+    try {
+      const body = scope === "public" ? await api.publicStocks() : await api.researchStocks();
+      return { status: "loaded", stocks: body.stocks };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return { status: "hidden" };
+      throw error;
+    }
+  };
 }
 
 /** One query for the search page and the nav tab, so the tab costs no request of its own. */
-export function useStockList() {
+export function useStockList(scope: ResearchScope = "app") {
   return useQuery({
-    queryKey: ["research", "stocks"],
-    queryFn: fetchStockList,
+    queryKey: ["research", scope, "stocks"],
+    queryFn: fetchStockList(scope),
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -49,10 +59,10 @@ export function useResearchAvailable(): boolean {
 }
 
 /** A year of daily prices for the price section. Stored once a day, so five minutes is plenty fresh. */
-export function useStockPrices(symbol: string) {
+export function useStockPrices(symbol: string, scope: ResearchScope = "app") {
   return useQuery({
-    queryKey: ["research", "prices", symbol],
-    queryFn: () => api.stockPrices(symbol),
+    queryKey: ["research", scope, "prices", symbol],
+    queryFn: () => (scope === "public" ? api.publicStockPrices(symbol) : api.stockPrices(symbol)),
     enabled: symbol.length > 0,
     staleTime: 5 * 60_000,
     retry: false,
@@ -61,10 +71,21 @@ export function useStockPrices(symbol: string) {
 
 export function useStockFundamentals(symbol: string) {
   return useQuery({
-    queryKey: ["research", "stock", symbol],
-    queryFn: () => fetchStockResults(symbol),
+    queryKey: ["research", "app", "stock", symbol],
+    queryFn: () => settle(() => api.stockFundamentals(symbol)),
     enabled: symbol.length > 0,
     staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** The teaser of one stock for a visitor: latest four quarters per basis. */
+export function usePublicStock(symbol: string) {
+  return useQuery({
+    queryKey: ["research", "public", "stock", symbol],
+    queryFn: () => settle<TeaserStock>(() => api.publicStock(symbol)),
+    enabled: symbol.length > 0,
+    staleTime: 5 * 60_000,
     retry: false,
   });
 }

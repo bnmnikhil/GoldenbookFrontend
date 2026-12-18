@@ -13,6 +13,8 @@ import { BuilderRoute } from "@/pages/BuilderPage";
 import { StockPage } from "@/pages/StockPage";
 import { ResearchPage } from "@/pages/ResearchPage";
 import { ResearchAdminPage } from "@/pages/ResearchAdminPage";
+import { PublicResearchPage } from "@/pages/PublicResearchPage";
+import { PublicStockPage } from "@/pages/PublicStockPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { PrivacyPage } from "@/pages/PrivacyPage";
 import { TermsPage } from "@/pages/TermsPage";
@@ -29,6 +31,9 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
+      {/* Research teaser for visitors; the API answers a bare 404 until GB_RESEARCH_PUBLIC is on. */}
+      <Route path="/stocks" element={<PublicResearchPage />} />
+      <Route path="/stocks/:symbol" element={<PublicStockPage />} />
 
       {/* Authenticated shell */}
       <Route element={<AuthGuard />}>

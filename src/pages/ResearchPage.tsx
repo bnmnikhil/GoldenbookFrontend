@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/states";
 import { dateLabel } from "@/features/research/fundamentals";
-import { useStockList } from "@/features/research/hooks";
+import { useStockList, type ResearchScope } from "@/features/research/hooks";
+import { stockPath } from "@/features/research/teaser";
 import {
   listingRow, parseSort, searchStocks, sortStocks, type ListingRow, type SortDir, type SortKey, type StockListing, type Tone,
 } from "@/features/research/search";
@@ -46,8 +47,8 @@ function commonPriceDate(stocks: StockListing[]): string | null {
  * Research: find a company by symbol or name, and compare the loaded ones on figures worked out
  * from their filings. Each row opens the stock page.
  */
-export function ResearchPage() {
-  const list = useStockList();
+export function ResearchPage({ scope = "app" }: { scope?: ResearchScope } = {}) {
+  const list = useStockList(scope);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const query = params.get("q") ?? "";
@@ -81,7 +82,9 @@ export function ResearchPage() {
       <div className="page-stack">
         <div className={panel}>
           <EmptyState icon={<FileSearch />} title="Research is not available yet"
-            description="Stock pages are being prepared and are not open to every account." />
+            description={scope === "public"
+              ? "Stock pages are being prepared and are not open to visitors yet."
+              : "Stock pages are being prepared and are not open to every account."} />
         </div>
       </div>
     );
@@ -89,7 +92,7 @@ export function ResearchPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader title="Research"
+      <PageHeader title={scope === "public" ? "Quarterly results of NSE companies" : "Research"}
         description={stocks
           ? `Quarterly results of ${stocks.length} ${stocks.length === 1 ? "company" : "companies"}, from their own filings with NSE.`
           : "Quarterly results from the companies' own filings with NSE."} />
@@ -97,7 +100,7 @@ export function ResearchPage() {
       <form role="search" className="relative max-w-xl"
         onSubmit={(event) => {
           event.preventDefault();
-          if (query.trim() && shown[0]) navigate(`/app/stocks/${encodeURIComponent(shown[0].symbol)}`);
+          if (query.trim() && shown[0]) navigate(stockPath(shown[0].symbol, scope));
         }}>
         <label htmlFor="research-search" className="sr-only">Search by company name or NSE symbol</label>
         <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -129,7 +132,7 @@ export function ResearchPage() {
       {rows.length > 0 && (
         <section aria-label="Companies" className={cn(panel, "space-y-3 p-2 sm:p-3")}>
           <p aria-live="polite" className="px-2 pt-1 text-xs text-muted-foreground">
-            {query.trim() ? `${rows.length} of ${stocks?.length} companies match` : `${rows.length} companies`}
+            {query.trim() ? `${rows.length} of ${stocks?.length} companies match` : `${rows.length} ${rows.length === 1 ? "company" : "companies"}`}
             {" · "}₹ crore over the last four quarters
           </p>
           <div className="relative overflow-x-auto [scrollbar-color:var(--gb-thumb)_transparent] [scrollbar-width:thin]">
@@ -148,9 +151,9 @@ export function ResearchPage() {
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.symbol} className="group cursor-pointer border-b border-border last:border-b-0 hover:bg-secondary/60"
-                    onClick={() => navigate(`/app/stocks/${encodeURIComponent(row.symbol)}`)}>
+                    onClick={() => navigate(stockPath(row.symbol, scope))}>
                     <th scope="row" className="sticky left-0 w-44 min-w-44 bg-card px-3 py-2.5 text-left font-normal group-hover:bg-secondary sm:w-auto">
-                      <Link to={`/app/stocks/${encodeURIComponent(row.symbol)}`} onClick={(event) => event.stopPropagation()}
+                      <Link to={stockPath(row.symbol, scope)} onClick={(event) => event.stopPropagation()}
                         className="font-semibold text-primary underline-offset-2 hover:underline">
                         {row.symbol}
                       </Link>

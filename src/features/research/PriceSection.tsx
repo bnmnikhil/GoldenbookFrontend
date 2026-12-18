@@ -3,7 +3,7 @@ import { LineChart as LineIcon } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/states";
-import { useStockPrices } from "@/features/research/hooks";
+import { useStockPrices, type ResearchScope } from "@/features/research/hooks";
 import {
   PRICE_RANGES, axisTicks, dateLabel, dayMove, daysInRange, priceFigures, pricePoints, rupees, sharesAxisLabel, sharesLabel,
   tickLabel,
@@ -35,8 +35,8 @@ const NoTooltip = () => null;
  * Price, volume and delivery for one stock (AN-26): two panels on one date axis, never two scales
  * on one chart. The readout above follows the cursor and rests on the latest day.
  */
-export function PriceSection({ symbol }: { symbol: string }) {
-  const query = useStockPrices(symbol);
+export function PriceSection({ symbol, scope = "app" }: { symbol: string; scope?: ResearchScope }) {
+  const query = useStockPrices(symbol, scope);
   const [range, setRange] = useState<PriceRange>("1Y");
   const [hovered, setHovered] = useState<number | null>(null);
 

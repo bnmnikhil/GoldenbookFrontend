@@ -14,7 +14,7 @@ import {
   type Basis, type QuarterResult, type StockFundamentals,
 } from "@/features/research/fundamentals";
 import { annualColumns, growthRows, yearEndName } from "@/features/research/annual";
-import { useStockFundamentals } from "@/features/research/hooks";
+import { useStockFundamentals, type ResearchScope } from "@/features/research/hooks";
 import { PriceSection } from "@/features/research/PriceSection";
 import { api } from "@/lib/api";
 import { formatSignedINRWhole, pnlColor } from "@/lib/format";
@@ -103,7 +103,13 @@ export function StockPage() {
   );
 }
 
-function Results({ data, price, symbol }: { data: StockFundamentals; price: number | null; symbol: string }) {
+/**
+ * The results sections: key figures, the price chart, the quarterly bars and table, and (signed in) the
+ * yearly profit and loss. The public teaser page shows them too, with `scope="public"` and no yearly table.
+ */
+export function Results({ data, price, symbol, scope = "app", annual = true }: {
+  data: StockFundamentals; price: number | null; symbol: string; scope?: ResearchScope; annual?: boolean;
+}) {
   const bases = basesOf(data);
   const [chosen, setChosen] = useState<Basis>();
   const basis = chosen && bases.includes(chosen) ? chosen : bases[0];
@@ -133,7 +139,7 @@ function Results({ data, price, symbol }: { data: StockFundamentals; price: numb
         ))}
       </section>
 
-      <PriceSection symbol={symbol} />
+      <PriceSection symbol={symbol} scope={scope} />
 
       <section className={cn(panel, "space-y-4")}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -243,7 +249,7 @@ function Results({ data, price, symbol }: { data: StockFundamentals; price: numb
         </p>
       </section>
 
-      <Annual quarters={quartersFor(data, basis, Number.MAX_SAFE_INTEGER)} basis={basis} />
+      {annual && <Annual quarters={quartersFor(data, basis, Number.MAX_SAFE_INTEGER)} basis={basis} />}
     </>
   );
 }

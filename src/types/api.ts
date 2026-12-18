@@ -243,6 +243,16 @@ export interface StockFundamentals {
   price?: PriceSummary | null;
 }
 
+/**
+ * The Research teaser for visitors (GET /api/public/research/stocks/{symbol}): the latest four
+ * quarters per basis. `quartersStored` counts every stored quarter-and-basis row, so the page can
+ * say what signing in adds.
+ */
+export interface TeaserStock extends StockFundamentals {
+  quartersStored: number;
+  teaser: true;
+}
+
 /** One trading day from NSE's daily file (GET /api/research/stocks/{symbol}/prices). Rupees; shares. */
 export interface DailyPrice {
   date: string;

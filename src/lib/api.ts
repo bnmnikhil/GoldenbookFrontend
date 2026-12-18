@@ -24,6 +24,7 @@ import type {
   RiskSummaryReport,
   SessionStatus,
   StockFundamentals,
+  TeaserStock,
   StockListing,
   StockPrices,
   FilingImportReport,
@@ -255,6 +256,13 @@ export const api = {
   /** A stock's quarterly results. 404: see `missingKind` in features/research/fundamentals.ts. */
   stockFundamentals: (symbol: string) =>
     request<StockFundamentals>(`/api/research/stocks/${encodeURIComponent(symbol)}`),
+  /** The Research teaser, no sign-in. Every route is a bare 404 while GB_RESEARCH_PUBLIC is off. */
+  publicStocks: () => request<{ stocks: StockListing[] }>("/api/public/research/stocks"),
+  publicStockPrices: (symbol: string) =>
+    request<StockPrices>(`/api/public/research/stocks/${encodeURIComponent(symbol)}/prices`),
+  /** 404 with STOCK_NOT_LOADED for a stock with no results; bare 404 while switched off. */
+  publicStock: (symbol: string) =>
+    request<TeaserStock>(`/api/public/research/stocks/${encodeURIComponent(symbol)}`),
   /** Owner only (others 404). Synchronous: about 2 s per filing not stored before. */
   importFilings: (symbol: string, text: string) =>
     request<FilingImportReport>("/api/admin/fundamentals/import", { method: "POST", body: { symbol, text } }),
