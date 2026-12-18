@@ -35,8 +35,8 @@ const sections: LegalSection[] = [
         </li>
         <li>
           <strong>Portfolio and market data.</strong> We retrieve positions, holdings, balances,
-          margins and available prices. We also store broker responses and portfolio snapshots
-          used by the analysis features. Market prices may come from a separate quote source;
+          margins and available prices when you view them. We do not keep a history of your
+          portfolio or copies of your broker's responses. Market prices may come from a separate quote source;
           they are distinct from your private account records.
         </li>
         <li>
@@ -56,7 +56,6 @@ const sections: LegalSection[] = [
           <li>identify your account and keep you signed in;</li>
           <li>connect to the broker accounts you authorise;</li>
           <li>display your portfolio and calculate payoff, margin and risk figures;</li>
-          <li>retain portfolio snapshots for analysis;</li>
           <li>investigate faults, protect accounts and prevent misuse.</li>
         </ul>
         <p>
@@ -164,8 +163,8 @@ const sections: LegalSection[] = [
             every stored token is erased at midnight.
           </li>
           <li>
-            <strong>Portfolio history and original broker responses</strong> are stored for
-            analysis. Automatic deletion after a fixed period is not currently implemented.
+            <strong>Portfolio data</strong> is fetched from your broker each time you view it and
+            is not kept as a history.
           </li>
           <li><strong>Server logs</strong> are retained for no more than 30 days.</li>
         </ul>
