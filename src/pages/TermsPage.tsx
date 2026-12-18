@@ -55,8 +55,7 @@ const sections: LegalSection[] = [
       <>
         <p>
           Some figures come from your broker; others are calculated by GoldenBook. Broker data
-          may arrive late, be incomplete or contain errors. Stored portfolio snapshots can also
-          be older than your current positions. A missing quote is not a price of zero.
+          may arrive late, be incomplete or contain errors. A missing quote is not a price of zero.
         </p>
         <p>
           Our margin estimate is not an exchange or broker margin quotation. Payoff charts rely
